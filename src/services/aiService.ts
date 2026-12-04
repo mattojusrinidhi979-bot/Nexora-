@@ -1,9 +1,28 @@
 import { CompanionReplySchema } from '../../prompts/companionSchemas';
+import { RecommendationsBundleSchema } from '../../prompts/recommendationsSchemas';
 import { AIReflectionResponseSchema } from '../../prompts/reflectionSchemas';
-import { CAREER_OPTIONS, CAREER_REALMS, REALM_MAP, SKILL_MAP } from '../data/careerWorldData';
+import {
+  CAREER_MAP,
+  CAREER_OPTIONS,
+  CAREER_REALMS,
+  REALM_MAP,
+  SKILL_MAP,
+} from '../data/careerWorldData';
 import { CAREER_EXPERIENCES } from '../data/experiencesData';
-import type { AIReflection, CareerExperience, ExplorerJourneyState } from '../types/world';
-import { buildHistorySummaryForAI, computeDemonstratedSkills } from '../utils/worldEngine';
+import type {
+  AIReflection,
+  AIRecommendationsBundle,
+  CareerExperience,
+  ExplorerJourneyState,
+  StructuredCareerRecommendation,
+} from '../types/world';
+import {
+  buildHistorySummaryForAI,
+  computeDemonstratedSkills,
+  computeInterestSuggestions,
+  QUALIFICATION_LABELS,
+  simulateCareerScenario,
+} from '../utils/worldEngine';
 
 function buildFallbackReflection(params: {
   experience: CareerExperience;
@@ -43,7 +62,7 @@ function buildFallbackReflection(params: {
 
   const whatToTryNext = crossExp
     ? `Try "${crossExp.title}" (${REALM_MAP[crossExp.categoryId].shortName}) to see how ${skillNames[0]} feels in a completely different profession.`
-    : `Open the Career Comparison Lab to compare ${experience.roleTitle} side-by-side with another field.`;
+    : `Open the Comparison & What-If Lab to simulate ${experience.roleTitle} alongside another pathway.`;
 
   return {
     whatWentWell,
@@ -60,7 +79,7 @@ export async function requestExperienceReflection(params: {
   accuracyScore: number;
   userSummaryAnswer: string;
   userReflectionNote: string;
-}): Promise<AIReflection> {
+}): Promise<AIReflection & { errorNotice?: string }> {
   const { experience, accuracyScore, userSummaryAnswer, userReflectionNote } = params;
   const realm = REALM_MAP[experience.categoryId];
   const skillsPracticed = experience.skillsDemonstrated.map((id) => SKILL_MAP[id]?.name ?? id);
@@ -81,13 +100,30 @@ export async function requestExperienceReflection(params: {
       }),
     });
 
-    if (!response.ok) return buildFallbackReflection(params);
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      return {
+        ...buildFallbackReflection(params),
+        errorNotice:
+          typeof errBody.error === 'string'
+            ? `Live Gemini reflection unavailable (${errBody.error}). Showing grounded local guide.`
+            : 'Live Gemini reflection unavailable. Showing grounded local guide.',
+      };
+    }
     const raw = await response.json();
     const parsed = AIReflectionResponseSchema.safeParse(raw);
-    if (!parsed.success) return buildFallbackReflection(params);
+    if (!parsed.success) {
+      return {
+        ...buildFallbackReflection(params),
+        errorNotice: 'Live AI reflection format mismatch. Showing grounded local guide.',
+      };
+    }
     return { ...parsed.data, generatedBy: 'gemini' };
   } catch {
-    return buildFallbackReflection(params);
+    return {
+      ...buildFallbackReflection(params),
+      errorNotice: 'Network connection unavailable for live Gemini reflection. Showing grounded local guide.',
+    };
   }
 }
 
@@ -101,8 +137,8 @@ function buildFallbackCompanionReply(
     .sort((a, b) => b.demonstratedScore - a.demonstratedScore);
 
   const loved = state.completedExperiences.filter((e) => e.enjoyment === 'loved');
+  const targetCareer = CAREER_MAP[state.targetCareerId];
 
-  // Match keywords across the 10 realms
   const matchedRealms = CAREER_REALMS.filter((r) => {
     const tokens = `${r.name} ${r.tagline}`.toLowerCase();
     return (
@@ -138,7 +174,7 @@ function buildFallbackCompanionReply(
 
   const historyLine =
     state.completedExperiences.length > 0
-      ? `Looking at your exploration so far (${state.completedExperiences.length} experience${state.completedExperiences.length === 1 ? '' : 's'} completed${
+      ? `Looking at your Nexora profile (${QUALIFICATION_LABELS[state.qualificationLevel]}, ${state.weeklyStudyHours} hrs/week study plan, ${state.completedExperiences.length} experience${state.completedExperiences.length === 1 ? '' : 's'} completed${
           loved.length > 0
             ? `, and you especially enjoyed ${loved.map((l) => l.roleTitle).join(' & ')}`
             : ''
@@ -150,21 +186,22 @@ function buildFallbackCompanionReply(
                 .join(' and ')}`
             : ''
         }), `
-      : 'Since you are just starting your journey inside CareerOS, ';
+      : `Based on your current Nexora setup (${QUALIFICATION_LABELS[state.qualificationLevel]}, ${state.weeklyStudyHours} hrs/week${
+          targetCareer ? `, active target: ${targetCareer.title}` : ''
+        }), `;
 
   if (matchedRealms.length > 0) {
     const primary = matchedRealms[0];
     const careers = CAREER_OPTIONS.filter((c) => c.categoryId === primary.id);
     const suggested = matchedRealms.slice(0, 2).map((r) => r.featuredExperienceId);
     return {
-      reply: `${historyLine}${primary.name} centers on this core mission: ${primary.tagline} Inside CareerOS, you can step into roles like ${careers.map((c) => c.title).join(' or ')} and test real day-to-day decisions firsthand before committing.`,
+      reply: `${historyLine}${primary.name} centers on this core mission: ${primary.tagline} Inside Nexora, you can step into roles like ${careers.map((c) => c.title).join(' or ')} and test real day-to-day decisions before committing—plus simulate how ${state.weeklyStudyHours} hrs/week maps into a multi-phase roadmap.`,
       suggestedExperiences: suggested,
-      followUpQuestion: `Would you rather solve a hands-on ${primary.shortName} scenario now, or compare ${careers[0]?.title} side-by-side against another field?`,
+      followUpQuestion: `Would you rather test a hands-on ${primary.shortName} scenario now, or run a What-If roadmap comparison for ${careers[0]?.title}?`,
       source: 'fallback',
     };
   }
 
-  // Recommend unexplored realms
   const doneIds = new Set(state.completedExperiences.map((e) => e.experienceId));
   const nextExps = CAREER_EXPERIENCES.filter((e) => !doneIds.has(e.id)).slice(0, 2);
   const fallbackIds =
@@ -173,9 +210,9 @@ function buildFallbackCompanionReply(
       : ['exp_med_doctor', 'exp_design_ux'];
 
   return {
-    reply: `${historyLine}a helpful way to discover what genuinely fits you is contrasting two very different styles of thinking—for example, human-centered design or clinical problem-solving versus financial analysis or civic policy. Try one short 5-minute experience in an unfamiliar world and notice what kind of puzzle gives you energy.`,
+    reply: `${historyLine}a practical next move aligned with your goal ("${state.careerGoal}") is contrasting two distinct styles of work—then checking the What-If Simulator in Compare Lab to see which priority skills fit your ${state.weeklyStudyHours} hrs/week budget.`,
     suggestedExperiences: fallbackIds,
-    followUpQuestion: 'What part of a problem excites you most: investigating clues, helping people directly, designing clarity, or weighing big trade-offs?',
+    followUpQuestion: 'Which trade-off matters more to you right now: building hands-on portfolio artifacts quickly, or investing in formal academic specialization?',
     source: 'fallback',
   };
 }
@@ -188,6 +225,7 @@ export async function askCareerCompanion(params: {
   suggestedExperiences: string[];
   followUpQuestion: string;
   source: 'gemini' | 'fallback';
+  errorNotice?: string;
 }> {
   const { question, state } = params;
   const historySummary = buildHistorySummaryForAI(state);
@@ -208,16 +246,23 @@ export async function askCareerCompanion(params: {
     });
 
     if (!response.ok) {
-      return buildFallbackCompanionReply(question, state);
+      const errBody = await response.json().catch(() => ({}));
+      const notice =
+        typeof errBody.error === 'string'
+          ? `Live Gemini Companion unavailable (${errBody.error}). Showing grounded offline guide.`
+          : 'Live Gemini Companion unavailable. Showing grounded offline guide.';
+      return { ...buildFallbackCompanionReply(question, state), errorNotice: notice };
     }
 
     const raw = await response.json();
     const parsed = CompanionReplySchema.safeParse(raw);
     if (!parsed.success) {
-      return buildFallbackCompanionReply(question, state);
+      return {
+        ...buildFallbackCompanionReply(question, state),
+        errorNotice: 'Companion response failed validation. Showing grounded offline guide.',
+      };
     }
 
-    // Keep only valid experience IDs
     const validIds = new Set(CAREER_EXPERIENCES.map((e) => e.id));
     const filteredSuggestions = parsed.data.suggestedExperiences.filter((id) => validIds.has(id));
 
@@ -231,6 +276,106 @@ export async function askCareerCompanion(params: {
       source: 'gemini',
     };
   } catch {
-    return buildFallbackCompanionReply(question, state);
+    return {
+      ...buildFallbackCompanionReply(question, state),
+      errorNotice: 'Network connection unavailable. Showing grounded offline guide.',
+    };
+  }
+}
+
+function buildFallbackRecommendations(state: ExplorerJourneyState): AIRecommendationsBundle {
+  const topSuggestions = computeInterestSuggestions(state).slice(0, 3);
+  const qualLabel = QUALIFICATION_LABELS[state.qualificationLevel];
+
+  const recommendations: StructuredCareerRecommendation[] = topSuggestions.map(({ career, reason }) => {
+    const realm = REALM_MAP[career.categoryId];
+    const scenario = simulateCareerScenario({
+      careerId: career.id,
+      qualificationLevel: state.qualificationLevel,
+      weeklyStudyHours: state.weeklyStudyHours,
+      learningPathway: state.activeLearningPathway,
+      state,
+    });
+    const skillNames = career.skillsRequired.map((id) => SKILL_MAP[id].name).join(', ');
+    const nextSteps = scenario.nextSteps.slice(0, 3);
+
+    return {
+      careerTitle: career.title,
+      categoryName: realm.name,
+      whyRelevant: `${reason}. Connects to your stated goal ("${state.careerGoal}") and explores ${realm.tagline.toLowerCase()}`,
+      requiredSkillsAndQualifications: `Key skills: ${skillNames}. Typical preparation: ${career.educationAndPreparation} Calibrated for your ${qualLabel} stage (~${scenario.totalEstimatedWeeks} weeks at ${state.weeklyStudyHours} hrs/week).`,
+      nextSteps,
+      challengesAndAlternatives: scenario.challengesAndAlternatives.join(' '),
+      experienceId: career.experienceId,
+    };
+  });
+
+  return {
+    summary: `Tailored local guidance for ${state.name} (${qualLabel}, ${state.weeklyStudyHours} hrs/week) focusing on "${state.careerGoal}". Use the live Gemini button when an API key is configured for deeper custom synthesis.`,
+    recommendations,
+    generatedBy: 'fallback',
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+export async function requestPersonalizedRecommendations(state: ExplorerJourneyState): Promise<{
+  bundle: AIRecommendationsBundle;
+  errorNotice?: string;
+}> {
+  const historySummary = buildHistorySummaryForAI(state);
+
+  try {
+    const response = await fetch('/api/ai/recommendations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        historySummary,
+        careerGoal: state.careerGoal,
+        weeklyStudyHours: state.weeklyStudyHours,
+        qualificationLevel: QUALIFICATION_LABELS[state.qualificationLevel],
+        completedRoadmapSteps: state.completedRoadmapStepIds.length,
+      }),
+    });
+
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      const reason =
+        typeof errBody.error === 'string'
+          ? `Live Gemini recommendations unavailable (${errBody.error}). Showing transparent local guidance.`
+          : 'Live Gemini recommendations unavailable. Showing transparent local guidance.';
+      return {
+        bundle: buildFallbackRecommendations(state),
+        errorNotice: reason,
+      };
+    }
+
+    const raw = await response.json();
+    const parsed = RecommendationsBundleSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        bundle: buildFallbackRecommendations(state),
+        errorNotice: 'Live AI recommendations failed schema validation. Showing local guidance.',
+      };
+    }
+
+    const validIds = new Set(CAREER_EXPERIENCES.map((e) => e.id));
+    const cleanedRecs = parsed.data.recommendations.map((rec) => ({
+      ...rec,
+      experienceId: rec.experienceId && validIds.has(rec.experienceId) ? rec.experienceId : undefined,
+    }));
+
+    return {
+      bundle: {
+        summary: parsed.data.summary,
+        recommendations: cleanedRecs,
+        generatedBy: 'gemini',
+        generatedAt: new Date().toISOString(),
+      },
+    };
+  } catch {
+    return {
+      bundle: buildFallbackRecommendations(state),
+      errorNotice: 'Network connection unavailable for live Gemini recommendations. Showing transparent local guidance.',
+    };
   }
 }

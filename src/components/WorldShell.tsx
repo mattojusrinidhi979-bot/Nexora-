@@ -41,7 +41,7 @@ export function WorldShell({ activeView, onNavigate, children }: WorldShellProps
             onClick={() => go('world')}
             className="whitespace-nowrap shrink-0 font-['Outfit'] text-xl font-bold tracking-tight text-white transition-colors hover:text-teal-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
           >
-            CareerOS
+            Nexora
           </button>
 
           {/* Zone 2: 5 clean single-line text nav links */}

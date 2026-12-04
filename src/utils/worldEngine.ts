@@ -1,4 +1,5 @@
 import {
+  CAREER_MAP,
   CAREER_OPTIONS,
   CAREER_REALMS,
   CORE_SKILLS,
@@ -14,9 +15,13 @@ import type {
   CoreSkillId,
   EarnedMilestone,
   ExplorerJourneyState,
+  LearningPathway,
+  QualificationLevel,
+  ScenarioRoadmapStep,
+  SimulatedCareerScenario,
 } from '../types/world';
 
-export const WORLD_STORAGE_KEY = 'careeros_discovery_world_v1';
+export const WORLD_STORAGE_KEY = 'nexora_discovery_world_v1';
 
 export interface SkillEvidenceSummary {
   skillId: CoreSkillId;
@@ -37,8 +42,22 @@ export interface SkillEvidenceSummary {
 export interface InterestSuggestion {
   career: CareerOption;
   reason: string;
-  signalStrength: number; // deterministic internal ranking score
+  signalStrength: number;
 }
+
+export const QUALIFICATION_LABELS: Record<QualificationLevel, string> = {
+  high_school: 'High School / Pre-University',
+  undergraduate: 'Undergraduate Student',
+  graduate: 'Graduate / Postgrad',
+  career_switcher: 'Career Switcher / Independent',
+};
+
+export const PATHWAY_LABELS: Record<LearningPathway, string> = {
+  structured_degree: 'Structured Degree / Academic Track',
+  portfolio_practice: 'Hands-On Portfolio & Projects',
+  research_fellowship: 'Research Lab & Fellowship Track',
+  certification_bridge: 'Focused Certification & Bridge Study',
+};
 
 export function isSafeHttpUrl(raw?: string): boolean {
   if (!raw || !raw.trim()) return false;
@@ -62,7 +81,13 @@ export function escapeHtml(value: string): string {
 export function createInitialJourney(): ExplorerJourneyState {
   return {
     name: 'Explorer',
-    academicBackground: 'Student',
+    academicBackground: 'Undergraduate Student',
+    qualificationLevel: 'undergraduate',
+    careerGoal: 'Discover meaningful work by testing hands-on fields before specializing',
+    weeklyStudyHours: 6,
+    targetCareerId: 'career_ux_designer',
+    activeLearningPathway: 'portfolio_practice',
+    completedRoadmapStepIds: [],
     interestedCategories: [],
     exploredCategories: [],
     selfNotedSkills: [],
@@ -85,6 +110,12 @@ export function createSampleJourney(): ExplorerJourneyState {
   return {
     name: 'Riya Nair',
     academicBackground: 'Undergraduate Student',
+    qualificationLevel: 'undergraduate',
+    careerGoal: 'Combine healthcare empathy with accessible human-centered product design',
+    weeklyStudyHours: 8,
+    targetCareerId: 'career_ux_designer',
+    activeLearningPathway: 'portfolio_practice',
+    completedRoadmapStepIds: ['career_ux_designer_portfolio_practice_step1'],
     interestedCategories: ['medicine_healthcare', 'arts_design', 'science_research'],
     exploredCategories: ['medicine_healthcare', 'arts_design', 'finance_economics'],
     selfNotedSkills: ['empathy_communication'],
@@ -128,7 +159,7 @@ export function createSampleJourney(): ExplorerJourneyState {
             'Balancing visual calm with large, unmistakable labels requires resisting unnecessary decorative animation.',
           skillsPracticed: ['Creative Problem Solving', 'Empathy & Communication', 'Judgment & Ethics'],
           whatToTryNext:
-            'Compare "Public Health Specialist" and "UX / Product Designer" side by side in the Comparison Lab.',
+            'Compare "Public Health & Epidemiology Specialist" and "UX / Product Designer" in the What-If Simulator.',
           relatedCareers: ['UX / Product Designer', 'Instructional Designer', 'Public Health Specialist'],
           generatedBy: 'fallback',
         },
@@ -158,7 +189,7 @@ export function createSampleJourney(): ExplorerJourneyState {
         id: 'msg_sample_1',
         role: 'assistant',
         content:
-          'Welcome to CareerOS, Riya! Because you loved both the fictional Community Clinic Case and the Clinic Check-In UX Redesign, you might enjoy careers bridging healthcare and human-centered design—such as Public Health Specialist, Clinical UX Designer, or Instructional Designer.',
+          'Welcome to Nexora, Riya! Because you loved both the fictional Community Clinic Case and the Clinic Check-In UX Redesign, you might enjoy roles bridging healthcare and human-centered design—such as Public Health Specialist or Clinical UX Designer.',
         suggestedExperiences: ['exp_sci_researcher', 'exp_edu_teacher'],
         source: 'fallback',
         createdAt: t3,
@@ -197,13 +228,23 @@ export function createSampleJourney(): ExplorerJourneyState {
 export function loadExplorerJourney(): ExplorerJourneyState {
   if (typeof window === 'undefined') return createInitialJourney();
   try {
-    const raw = window.localStorage.getItem(WORLD_STORAGE_KEY);
+    // Support seamless read migration from previous key if present
+    const raw =
+      window.localStorage.getItem(WORLD_STORAGE_KEY) ||
+      window.localStorage.getItem('careeros_discovery_world_v1');
     if (!raw) return createInitialJourney();
     const parsed = JSON.parse(raw) as Partial<ExplorerJourneyState>;
     if (!parsed || typeof parsed !== 'object') return createInitialJourney();
     return {
       ...createInitialJourney(),
       ...parsed,
+      weeklyStudyHours:
+        typeof parsed.weeklyStudyHours === 'number' && parsed.weeklyStudyHours >= 2
+          ? Math.min(30, parsed.weeklyStudyHours)
+          : 6,
+      completedRoadmapStepIds: Array.isArray(parsed.completedRoadmapStepIds)
+        ? parsed.completedRoadmapStepIds
+        : [],
       interestedCategories: Array.isArray(parsed.interestedCategories) ? parsed.interestedCategories : [],
       exploredCategories: Array.isArray(parsed.exploredCategories) ? parsed.exploredCategories : [],
       selfNotedSkills: Array.isArray(parsed.selfNotedSkills) ? parsed.selfNotedSkills : [],
@@ -387,10 +428,16 @@ export function computeInterestSuggestions(state: ExplorerJourneyState): Interes
   const dislikedCategories = new Set(
     state.completedExperiences.filter((r) => r.enjoyment === 'not_for_me').map((r) => r.categoryId)
   );
+  const goalText = state.careerGoal.toLowerCase();
 
   const scored: InterestSuggestion[] = CAREER_OPTIONS.map((career) => {
     let points = 0;
     const reasons: string[] = [];
+
+    if (career.id === state.targetCareerId) {
+      points += 20;
+      reasons.push('Your active roadmap target');
+    }
 
     if (lovedCategories.has(career.categoryId)) {
       points += 40;
@@ -402,19 +449,27 @@ export function computeInterestSuggestions(state: ExplorerJourneyState): Interes
 
     if (state.interestedCategories.includes(career.categoryId)) {
       points += 25;
-      reasons.push('Marked as an interest area');
+      reasons.push('Selected in your interest profile');
     }
 
     if (dislikedCategories.has(career.categoryId)) {
       points -= 25;
     }
 
+    // Check keyword alignment with explicit careerGoal text
+    const careerTokens = `${career.title} ${REALM_MAP[career.categoryId].name}`.toLowerCase();
+    if (
+      goalText.length > 4 &&
+      careerTokens.split(/\s+/).some((w) => w.length > 4 && goalText.includes(w))
+    ) {
+      points += 18;
+      reasons.push('Matches your stated career goal');
+    }
+
     const matchedSkills = career.skillsRequired.filter((sid) => (skillScoreMap.get(sid) ?? 0) >= 50);
     if (matchedSkills.length > 0) {
       points += matchedSkills.length * 12;
-      reasons.push(
-        `Demonstrated ${matchedSkills.map((id) => SKILL_MAP[id].name).join(' & ')}`
-      );
+      reasons.push(`Demonstrated ${matchedSkills.map((id) => SKILL_MAP[id].name).join(' & ')}`);
     }
 
     return {
@@ -427,10 +482,143 @@ export function computeInterestSuggestions(state: ExplorerJourneyState): Interes
     };
   });
 
-  // Sort by highest signal first, keeping variety across realms
   return scored
     .sort((a, b) => b.signalStrength - a.signalStrength)
     .slice(0, 6);
+}
+
+/**
+ * Interactive Career What-If Simulator & Time-Calibrated Roadmap Generator.
+ * Dynamically adapts required skills, roadmap phases, study duration, and next steps
+ * to qualification level, weekly study hours, learning pathway, and real user progress.
+ */
+export function simulateCareerScenario(params: {
+  careerId: string;
+  qualificationLevel: QualificationLevel;
+  weeklyStudyHours: number;
+  learningPathway: LearningPathway;
+  state: ExplorerJourneyState;
+}): SimulatedCareerScenario {
+  const career = CAREER_MAP[params.careerId] ?? CAREER_OPTIONS[0];
+  const realm = REALM_MAP[career.categoryId];
+  const hours = Math.max(2, Math.min(30, Math.round(params.weeklyStudyHours || 6)));
+
+  const skills = computeDemonstratedSkills(params.state);
+  const scoreMap = new Map<CoreSkillId, number>();
+  for (const s of skills) scoreMap.set(s.skillId, s.demonstratedScore);
+
+  const demonstratedSkillsReady = career.skillsRequired.filter(
+    (sid) => (scoreMap.get(sid) ?? 0) >= 50
+  );
+  const prioritySkillsToBuild = career.skillsRequired.filter(
+    (sid) => (scoreMap.get(sid) ?? 0) < 50
+  );
+
+  // Base effort hours adjusted by qualification & pathway (honest learning-time estimate, never job guarantee)
+  const qualMultiplier: Record<QualificationLevel, number> = {
+    high_school: 1.25,
+    undergraduate: 1.0,
+    graduate: 0.85,
+    career_switcher: 0.95,
+  };
+  const pathwayBaseHours: Record<LearningPathway, number> = {
+    structured_degree: 240,
+    portfolio_practice: 120,
+    research_fellowship: 150,
+    certification_bridge: 96,
+  };
+
+  const skillCreditReduction = demonstratedSkillsReady.length * 12;
+  const totalStudyHoursNeeded = Math.max(
+    48,
+    Math.round(pathwayBaseHours[params.learningPathway] * qualMultiplier[params.qualificationLevel] - skillCreditReduction)
+  );
+  const totalEstimatedWeeks = Math.max(4, Math.ceil(totalStudyHoursNeeded / hours));
+
+  const p1Weeks = Math.max(2, Math.round(totalEstimatedWeeks * 0.32));
+  const p2Weeks = Math.max(2, Math.round(totalEstimatedWeeks * 0.38));
+  const p3Weeks = Math.max(2, totalEstimatedWeeks - p1Weeks - p2Weeks);
+
+  const primaryBuildSkill = SKILL_MAP[prioritySkillsToBuild[0] ?? career.skillsRequired[0]].name;
+  const secondarySkill = SKILL_MAP[career.skillsRequired[1] ?? career.skillsRequired[0]].name;
+  const prefix = `${career.id}_${params.learningPathway}`;
+
+  const pathwayDescriptions: Record<LearningPathway, string> = {
+    structured_degree: `Builds deep academic foundations through formal coursework (${career.educationAndPreparation}), reinforced at ${hours} hrs/week.`,
+    portfolio_practice: `Focuses on tangible, documented work samples and real-world problem solving in ${realm.name} at ${hours} hrs/week.`,
+    research_fellowship: `Emphasizes primary literature reading, structured inquiry, and mentored lab/policy fellowships at ${hours} hrs/week.`,
+    certification_bridge: `Prioritizes focused foundational courses and practical skill bridges tailored for rapid cross-field exploration at ${hours} hrs/week.`,
+  };
+
+  const roadmapSteps: ScenarioRoadmapStep[] = [
+    {
+      id: `${prefix}_step1`,
+      phase: 'Phase 1: Foundations',
+      title: `Experience ${career.title} Thinking Firsthand`,
+      detail: `Complete Nexora’s hands-on "${realm.shortName}" simulation and note which sub-tasks energize you.`,
+      estimatedWeeks: Math.max(1, Math.round(p1Weeks * 0.35)),
+      linkedExperienceId: career.experienceId,
+    },
+    {
+      id: `${prefix}_step2`,
+      phase: 'Phase 1: Foundations',
+      title: `Strengthen ${primaryBuildSkill} Fundamentals`,
+      detail:
+        params.qualificationLevel === 'high_school'
+          ? `Explore beginner conceptual guides (${career.verifiedResources[0]?.title ?? 'official resources'}) before committing to a college major.`
+          : `Study core concepts via ${career.verifiedResources[0]?.title ?? 'verified academic modules'} (~${hours} hrs/wk).`,
+      estimatedWeeks: Math.max(1, p1Weeks - Math.max(1, Math.round(p1Weeks * 0.35))),
+    },
+    {
+      id: `${prefix}_step3`,
+      phase: 'Phase 2: Applied Practice',
+      title: `Practice ${secondarySkill} on Real Mini-Cases`,
+      detail:
+        params.learningPathway === 'research_fellowship'
+          ? 'Summarize 2 open papers or public datasets and write a short critique of their methodology.'
+          : 'Tackle 2–3 structured exercises or community case critiques and document what failed or improved.',
+      estimatedWeeks: p2Weeks,
+    },
+    {
+      id: `${prefix}_step4`,
+      phase: 'Phase 3: Real-World Portfolio',
+      title:
+        params.learningPathway === 'structured_degree'
+          ? `Apply Through Campus Projects or ${career.careerOpportunities[0]}`
+          : `Publish 1 Original ${realm.shortName} Artifact to Your Identity`,
+      detail: `Combine ${career.skillsRequired.map((s) => SKILL_MAP[s].name).join(' + ')} into a shareable artifact and explore ${career.careerOpportunities.join(' or ')}.`,
+      estimatedWeeks: p3Weeks,
+    },
+  ];
+
+  const nextSteps: string[] = [
+    `Try the interactive experience for ${career.title} if you have not scored >= 80% yet.`,
+    `Dedicate ${hours} hrs/week starting with ${primaryBuildSkill} via ${career.verifiedResources[0]?.title ?? 'verified starter guides'}.`,
+    `Check matching opportunities for ${QUALIFICATION_LABELS[params.qualificationLevel]} in Nexora’s Opportunity Explorer.`,
+  ];
+
+  const challengesAndAlternatives: string[] = [
+    ...career.challengesAndResponsibilities,
+    params.learningPathway === 'structured_degree'
+      ? `Alternative pathway: If a full degree feels premature, test "${PATHWAY_LABELS.portfolio_practice}" first with a 4-week mini-project.`
+      : `Alternative pathway: Pair hands-on work with "${PATHWAY_LABELS.structured_degree}" or mentored fellowships if formal credentials are required (e.g., clinical medicine or bar law).`,
+  ];
+
+  return {
+    careerId: career.id,
+    careerTitle: career.title,
+    categoryId: career.categoryId,
+    qualificationLevel: params.qualificationLevel,
+    weeklyStudyHours: hours,
+    learningPathway: params.learningPathway,
+    totalEstimatedWeeks,
+    demonstratedSkillsReady,
+    prioritySkillsToBuild,
+    pathwaySummary: pathwayDescriptions[params.learningPathway],
+    roadmapSteps,
+    nextSteps,
+    challengesAndAlternatives,
+  };
 }
 
 export function evaluateMilestones(state: ExplorerJourneyState): EarnedMilestone[] {
@@ -465,6 +653,13 @@ export function evaluateMilestones(state: ExplorerJourneyState): EarnedMilestone
       unlockedAt: state.completedExperiences.find((r) => r.enjoyment === 'loved')?.completedAt,
     },
     {
+      id: 'ms_roadmap_mover',
+      title: 'Roadmap Momentum',
+      description: 'Completed at least 1 milestone on your active personalized career roadmap.',
+      unlocked: state.completedRoadmapStepIds.length >= 1,
+      unlockedAt: state.completedRoadmapStepIds.length >= 1 ? state.lastUpdatedAt : undefined,
+    },
+    {
       id: 'ms_project_creator',
       title: 'Personal Project Documented',
       description: 'Added at least 1 real project or experiment to your Career Identity.',
@@ -496,12 +691,18 @@ export function buildHistorySummaryForAI(state: ExplorerJourneyState): string {
               `${r.roleTitle} (${REALM_MAP[r.categoryId].shortName}, ${r.accuracyScore}% accuracy, enjoyment: ${r.enjoyment})`
           )
           .join('; ');
-  const skills = computeDemonstratedSkills(state)
-    .filter((s) => s.demonstratedScore > 0)
-    .map((s) => `${s.name} (${s.demonstratedScore}%)`)
-    .join(', ') || 'None demonstrated yet';
+  const skills =
+    computeDemonstratedSkills(state)
+      .filter((s) => s.demonstratedScore > 0)
+      .map((s) => `${s.name} (${s.demonstratedScore}%)`)
+      .join(', ') || 'None demonstrated yet';
+  const targetCareer = CAREER_MAP[state.targetCareerId]?.title ?? 'Undecided / Exploring';
 
-  return `Explorer: ${state.name} (${state.academicBackground})
+  return `Explorer: ${state.name} (${state.academicBackground} · ${QUALIFICATION_LABELS[state.qualificationLevel]})
+Stated Career Goal: ${state.careerGoal}
+Active Target Career & Pathway: ${targetCareer} via ${PATHWAY_LABELS[state.activeLearningPathway]}
+Weekly Study Time Budget: ${state.weeklyStudyHours} hours/week
+Completed Roadmap Steps: ${state.completedRoadmapStepIds.length}
 Explored Worlds: ${explored}
 Selected Interest Realms: ${interests}
 Completed Professional Experiences: ${completed}

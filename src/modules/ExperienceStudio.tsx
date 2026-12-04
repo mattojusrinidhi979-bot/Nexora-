@@ -63,6 +63,7 @@ export function ExperienceStudio({
   const [reflectionNote, setReflectionNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resultRecord, setResultRecord] = useState<CompletedExperienceRecord | null>(null);
+  const [reflectionNotice, setReflectionNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialExperienceId) {
@@ -84,6 +85,7 @@ export function ExperienceStudio({
     setEnjoyment('curious');
     setReflectionNote('');
     setResultRecord(null);
+    setReflectionNotice(null);
 
     if (activeExp.mechanic === 'tradeoff_sliders' && activeExp.sliders) {
       const init: Record<string, number> = {};
@@ -182,12 +184,14 @@ export function ExperienceStudio({
       sequenceOrder,
     });
 
-    const aiReflection = await requestExperienceReflection({
+    const { errorNotice, ...aiReflection } = await requestExperienceReflection({
       experience: activeExp,
       accuracyScore: scored.accuracyScore,
       userSummaryAnswer: scored.summaryAnswer,
       userReflectionNote: reflectionNote.trim(),
     });
+
+    setReflectionNotice(errorNotice ?? null);
 
     const record: CompletedExperienceRecord = {
       experienceId: activeExp.id,
@@ -916,10 +920,15 @@ export function ExperienceStudio({
               </h2>
               <span className="font-mono text-xs text-slate-400">
                 {resultRecord.aiReflection.generatedBy === 'gemini'
-                  ? 'Grounded Gemini Guide'
-                  : 'Grounded Offline Guide'}
+                  ? 'AI-Generated Reflection (Gemini)'
+                  : 'Offline Structured Reflection'}
               </span>
             </div>
+            {reflectionNotice && (
+              <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+                {reflectionNotice}
+              </p>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-xl border border-slate-800 bg-[#090D16] p-4">

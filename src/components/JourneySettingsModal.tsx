@@ -1,7 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Download, RotateCcw, Sparkles, Upload, X } from 'lucide-react';
-import { CAREER_REALMS, CORE_SKILLS } from '../data/careerWorldData';
-import type { CareerCategoryId, CoreSkillId, ExplorerJourneyState } from '../types/world';
+import { CAREER_OPTIONS, CAREER_REALMS, CORE_SKILLS } from '../data/careerWorldData';
+import type {
+  CareerCategoryId,
+  CoreSkillId,
+  ExplorerJourneyState,
+  LearningPathway,
+  QualificationLevel,
+} from '../types/world';
+import { PATHWAY_LABELS, QUALIFICATION_LABELS } from '../utils/worldEngine';
 
 interface JourneySettingsModalProps {
   open: boolean;
@@ -33,8 +40,31 @@ export function JourneySettingsModal({
 }: JourneySettingsModalProps) {
   const [name, setName] = useState(state.name);
   const [background, setBackground] = useState(state.academicBackground);
+  const [qualificationLevel, setQualificationLevel] = useState<QualificationLevel>(
+    state.qualificationLevel
+  );
+  const [careerGoal, setCareerGoal] = useState(state.careerGoal);
+  const [weeklyStudyHours, setWeeklyStudyHours] = useState(state.weeklyStudyHours);
+  const [targetCareerId, setTargetCareerId] = useState(state.targetCareerId);
+  const [activeLearningPathway, setActiveLearningPathway] = useState<LearningPathway>(
+    state.activeLearningPathway
+  );
   const [importError, setImportError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+
+  // Sync local form controls whenever the modal opens or state resets/loads sample
+  useEffect(() => {
+    if (!open) return;
+    setName(state.name);
+    setBackground(state.academicBackground);
+    setQualificationLevel(state.qualificationLevel);
+    setCareerGoal(state.careerGoal);
+    setWeeklyStudyHours(state.weeklyStudyHours);
+    setTargetCareerId(state.targetCareerId);
+    setActiveLearningPathway(state.activeLearningPathway);
+    setImportError('');
+    setConfirmReset(false);
+  }, [open, state]);
 
   if (!open) return null;
 
@@ -64,10 +94,30 @@ export function JourneySettingsModal({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanedGoal = careerGoal.trim() || 'Explore interdisciplinary careers through hands-on practice';
+    const clampedHours = Math.max(2, Math.min(30, Math.round(weeklyStudyHours || 6)));
     onUpdateState((prev) => ({
       ...prev,
       name: name.trim() || 'Explorer',
       academicBackground: background,
+      qualificationLevel,
+      careerGoal: cleanedGoal,
+      weeklyStudyHours: clampedHours,
+      targetCareerId,
+      activeLearningPathway,
+      timeline:
+        prev.careerGoal !== cleanedGoal || prev.targetCareerId !== targetCareerId
+          ? [
+              ...prev.timeline,
+              {
+                id: `tl_goal_${Date.now()}`,
+                timestamp: new Date().toISOString(),
+                kind: 'goal_updated',
+                title: 'Updated Career Goal & Roadmap Plan',
+                detail: `${QUALIFICATION_LABELS[qualificationLevel]} · ${clampedHours} hrs/wk`,
+              },
+            ]
+          : prev.timeline,
     }));
     onClose();
   };
@@ -77,7 +127,7 @@ export function JourneySettingsModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `careeros-journey-${state.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'explorer'}.json`;
+    a.download = `nexora-journey-${state.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'explorer'}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -90,7 +140,7 @@ export function JourneySettingsModal({
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<ExplorerJourneyState>;
         if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.completedExperiences)) {
-          setImportError('Not a valid CareerOS exploration export file.');
+          setImportError('Not a valid Nexora exploration export file.');
           return;
         }
         onUpdateState((prev) => ({
@@ -118,10 +168,10 @@ export function JourneySettingsModal({
         <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
           <div>
             <h2 id="journey-settings-title" className="font-['Outfit'] text-xl font-semibold text-white">
-              Explorer Preferences & Backup
+              Nexora Explorer Profile, Goals & Backup
             </h2>
             <p className="mt-1 text-sm text-slate-400">
-              Update your academic background, shift interests anytime, or export/restore your exploration journey.
+              Your career goal, qualification stage, and weekly study time dynamically calibrate AI recommendations and roadmaps.
             </p>
           </div>
           <button
@@ -134,7 +184,7 @@ export function JourneySettingsModal({
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="mt-5 space-y-6">
+        <form onSubmit={handleSave} className="mt-5 space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="exp-name" className="block text-xs font-medium text-slate-300">
@@ -151,7 +201,7 @@ export function JourneySettingsModal({
             </div>
             <div>
               <label htmlFor="exp-bg" className="block text-xs font-medium text-slate-300">
-                Academic Background
+                Academic Stream
               </label>
               <select
                 id="exp-bg"
@@ -162,6 +212,104 @@ export function JourneySettingsModal({
                 {ACADEMIC_BACKGROUNDS.map((bg) => (
                   <option key={bg} value={bg}>
                     {bg}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="exp-qual" className="block text-xs font-medium text-slate-300">
+                Qualification Level
+              </label>
+              <select
+                id="exp-qual"
+                value={qualificationLevel}
+                onChange={(e) => setQualificationLevel(e.target.value as QualificationLevel)}
+                className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#090D16] px-3.5 py-2.5 text-sm text-white focus:border-teal-400 focus:outline-none"
+              >
+                {(Object.keys(QUALIFICATION_LABELS) as QualificationLevel[]).map((q) => (
+                  <option key={q} value={q}>
+                    {QUALIFICATION_LABELS[q]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs">
+                <label htmlFor="exp-hours" className="font-medium text-slate-300">
+                  Available Weekly Study Time
+                </label>
+                <span className="font-mono font-semibold tabular-nums text-teal-300">
+                  {weeklyStudyHours} hrs/week
+                </span>
+              </div>
+              <input
+                id="exp-hours"
+                type="range"
+                min={2}
+                max={30}
+                step={1}
+                value={weeklyStudyHours}
+                onChange={(e) => setWeeklyStudyHours(Number(e.target.value))}
+                className="mt-3.5 w-full accent-teal-400"
+              />
+              <div className="mt-1 flex justify-between text-[11px] text-slate-500">
+                <span>2 hrs/wk (light)</span>
+                <span>30 hrs/wk (intensive)</span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="exp-goal" className="block text-xs font-medium text-slate-300">
+              Current Career Goal or Exploration Question
+            </label>
+            <input
+              id="exp-goal"
+              type="text"
+              value={careerGoal}
+              onChange={(e) => setCareerGoal(e.target.value)}
+              maxLength={200}
+              placeholder="e.g. Combine biology and design to solve clinical problems"
+              className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#090D16] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-teal-400 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="exp-target-career" className="block text-xs font-medium text-slate-300">
+                Active Roadmap Target Role
+              </label>
+              <select
+                id="exp-target-career"
+                value={targetCareerId}
+                onChange={(e) => setTargetCareerId(e.target.value)}
+                className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#090D16] px-3.5 py-2.5 text-sm text-white focus:border-teal-400 focus:outline-none"
+              >
+                {CAREER_OPTIONS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="exp-pathway" className="block text-xs font-medium text-slate-300">
+                Preferred Learning Pathway
+              </label>
+              <select
+                id="exp-pathway"
+                value={activeLearningPathway}
+                onChange={(e) => setActiveLearningPathway(e.target.value as LearningPathway)}
+                className="mt-1.5 w-full rounded-xl border border-slate-700 bg-[#090D16] px-3.5 py-2.5 text-sm text-white focus:border-teal-400 focus:outline-none"
+              >
+                {(Object.keys(PATHWAY_LABELS) as LearningPathway[]).map((p) => (
+                  <option key={p} value={p}>
+                    {PATHWAY_LABELS[p]}
                   </option>
                 ))}
               </select>

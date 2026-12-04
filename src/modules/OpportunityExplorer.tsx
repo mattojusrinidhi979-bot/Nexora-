@@ -44,11 +44,13 @@ export function OpportunityExplorer({
   const [typeFilter, setTypeFilter] = useState<'All' | OpportunityItem['type']>('All');
   const [realmFilter, setRealmFilter] = useState<'all' | CareerCategoryId>('all');
   const [backgroundFilter, setBackgroundFilter] = useState<string>('All Backgrounds');
+  const [savedOnly, setSavedOnly] = useState(false);
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return OPPORTUNITIES_DATA.filter((item) => {
+      if (savedOnly && !state.savedOpportunityIds.includes(item.id)) return false;
       if (typeFilter !== 'All' && item.type !== typeFilter) return false;
       if (realmFilter !== 'all' && !item.categories.includes(realmFilter)) return false;
       if (
@@ -63,17 +65,17 @@ export function OpportunityExplorer({
       }
       return true;
     });
-  }, [typeFilter, realmFilter, backgroundFilter, query]);
+  }, [typeFilter, realmFilter, backgroundFilter, savedOnly, state.savedOpportunityIds, query]);
 
   return (
     <div className="space-y-6">
       <section className="flex flex-col justify-between gap-4 border-b border-slate-800/80 pb-6 md:flex-row md:items-end">
         <div>
           <p className="text-xs font-semibold tracking-wide text-teal-300">
-            Career Opportunity Explorer
+            Verified Opportunity & Scholarship Explorer
           </p>
           <h1 className="mt-1.5 font-['Outfit'] text-3xl font-bold text-white">
-            Verified Programs, Fellowships & Learning Tracks
+            Verified Programs, Scholarships & Learning Tracks
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-300">
             Discover internships, scholarships, competitions, workshops, research programs, open-source initiatives, and courses tailored across academic streams.
@@ -135,28 +137,43 @@ export function OpportunityExplorer({
           </select>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 pt-1">
-          {OPPORTUNITY_TYPES.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTypeFilter(t)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                typeFilter === t
-                  ? 'bg-teal-400 text-slate-950'
-                  : 'border border-slate-800 bg-[#090D16] text-slate-300 hover:border-slate-700'
-              }`}
-            >
-              {t}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap gap-1.5">
+            {OPPORTUNITY_TYPES.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTypeFilter(t)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                  typeFilter === t
+                    ? 'bg-teal-400 text-slate-950'
+                    : 'border border-slate-800 bg-[#090D16] text-slate-300 hover:border-slate-700'
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSavedOnly((v) => !v)}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+              savedOnly
+                ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+                : 'border-slate-800 bg-[#090D16] text-slate-300 hover:border-slate-700'
+            }`}
+          >
+            <Bookmark className={`h-3.5 w-3.5 ${savedOnly ? 'fill-current' : ''}`} />
+            <span>Bookmarked Only ({state.savedOpportunityIds.length})</span>
+          </button>
         </div>
       </div>
 
       {/* Results */}
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-800 bg-[#111827]/60 p-8 text-center text-sm text-slate-400">
-          No opportunities match these filters. Try clearing your search or switching to "All Backgrounds".
+          No opportunities match these filters. Try clearing your search or switching filters.
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">

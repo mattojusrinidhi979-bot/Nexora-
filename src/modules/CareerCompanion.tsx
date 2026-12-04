@@ -1,16 +1,17 @@
 import React, { useState } from 'react';
 import {
+  AlertCircle,
   Compass,
   Play,
   Send,
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { REALM_MAP } from '../data/careerWorldData';
+import { CAREER_MAP, REALM_MAP } from '../data/careerWorldData';
 import { CAREER_EXPERIENCES } from '../data/experiencesData';
 import { askCareerCompanion } from '../services/aiService';
 import type { CompanionMessage, ExplorerJourneyState } from '../types/world';
-import { computeDemonstratedSkills } from '../utils/worldEngine';
+import { computeDemonstratedSkills, QUALIFICATION_LABELS } from '../utils/worldEngine';
 
 interface CareerCompanionProps {
   state: ExplorerJourneyState;
@@ -21,9 +22,9 @@ interface CareerCompanionProps {
 
 const STARTER_PROMPTS = [
   'What does a typical day in Medicine or Public Health look like?',
-  'Based on what I have explored so far, which experience should I try next?',
+  'Based on my career goal and study time, what should my next learning step be?',
   'How do Arts & Design and Engineering overlap in real projects?',
-  'Compare Finance & Economics vs Entrepreneurship for someone who likes solving real puzzles.',
+  'Compare Finance & Economics vs Entrepreneurship for someone who enjoys real puzzles.',
 ];
 
 export function CareerCompanion({
@@ -34,10 +35,12 @@ export function CareerCompanion({
 }: CareerCompanionProps) {
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
 
   const demonstrated = computeDemonstratedSkills(state).filter(
     (s) => s.demonstratedScore > 0
   );
+  const targetCareer = CAREER_MAP[state.targetCareerId];
 
   const sendQuestion = async (text: string) => {
     const trimmed = text.trim();
@@ -52,12 +55,17 @@ export function CareerCompanion({
 
     setInput('');
     setIsLoading(true);
+    setErrorNotice(null);
     onAppendMessages([userMsg]);
 
     const res = await askCareerCompanion({
       question: trimmed,
       state,
     });
+
+    if (res.errorNotice) {
+      setErrorNotice(res.errorNotice);
+    }
 
     const aiMsg: CompanionMessage = {
       id: `a_${Date.now() + 1}`,
@@ -82,20 +90,23 @@ export function CareerCompanion({
       <section className="flex flex-col justify-between gap-4 border-b border-slate-800/80 pb-6 md:flex-row md:items-end">
         <div>
           <p className="text-xs font-semibold tracking-wide text-teal-300">
-            AI Career Companion
+            Nexora AI Career Companion
           </p>
           <h1 className="mt-1.5 font-['Outfit'] text-3xl font-bold text-white">
             Ask Questions Across Every Career World
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-300">
-            Explore what professionals actually do, compare paths honestly, or ask what to try next—personalized strictly from your real exploration history.
+            Explore what professionals actually do, evaluate trade-offs, or ask what fits your {state.weeklyStudyHours} hrs/week study plan—personalized strictly from your real journey.
           </p>
         </div>
 
         {state.companionHistory.length > 0 && (
           <button
             type="button"
-            onClick={onClearHistory}
+            onClick={() => {
+              onClearHistory();
+              setErrorNotice(null);
+            }}
             className="inline-flex items-center gap-1.5 self-start rounded-xl border border-slate-800 bg-[#111827] px-3.5 py-2 text-xs font-medium text-slate-300 hover:border-rose-500/40 hover:text-rose-200 md:self-auto"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -104,22 +115,39 @@ export function CareerCompanion({
         )}
       </section>
 
+      {errorNotice && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/35 bg-amber-500/10 p-3.5 text-xs text-amber-100">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+          <p>{errorNotice}</p>
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Left Context Sidebar: Real Exploration Snapshot Grounding the Companion */}
+        {/* Left Context Sidebar */}
         <aside className="space-y-4 rounded-2xl border border-slate-800 bg-[#111827]/95 p-5 lg:col-span-4">
           <div className="flex items-center gap-2 text-xs font-semibold text-teal-300">
             <Compass className="h-4 w-4" />
             <span>Your Exploration Context</span>
           </div>
           <p className="text-xs leading-relaxed text-slate-400">
-            The companion reads only your real completed activities, interests, and demonstrated skills below—never inventing personality profiles.
+            The companion reads only your real goal, qualification stage, study pace, completed activities, and demonstrated skills—never inventing personality profiles.
           </p>
 
-          <div className="space-y-3 border-t border-slate-800 pt-3 text-xs">
+          <div className="space-y-2.5 border-t border-slate-800 pt-3 text-xs">
             <div>
               <span className="text-slate-400">Explorer:</span>{' '}
               <span className="font-medium text-white">
-                {state.name} ({state.academicBackground})
+                {state.name} ({QUALIFICATION_LABELS[state.qualificationLevel]})
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-400">Career goal:</span>{' '}
+              <span className="text-slate-200">{state.careerGoal}</span>
+            </div>
+            <div>
+              <span className="text-slate-400">Active target & pace:</span>{' '}
+              <span className="font-mono text-teal-300">
+                {targetCareer?.title ?? 'Exploring'} · {state.weeklyStudyHours} hrs/wk
               </span>
             </div>
             <div>
@@ -197,7 +225,9 @@ export function CareerCompanion({
 
                     {!isUser && msg.source && (
                       <span className="mt-1 font-mono text-[11px] text-slate-500">
-                        {msg.source === 'gemini' ? 'Gemini Companion' : 'Offline Companion Guide'}
+                        {msg.source === 'gemini'
+                          ? 'AI-Generated Guidance (Gemini)'
+                          : 'Offline Structured Companion'}
                       </span>
                     )}
 
@@ -246,7 +276,7 @@ export function CareerCompanion({
               onChange={(e) => setInput(e.target.value)}
               maxLength={800}
               disabled={isLoading}
-              placeholder="Ask about any career field, compare two roles, or ask what to try next..."
+              placeholder="Ask about any career field, skill gap, or study plan..."
               aria-label="Ask AI Career Companion"
               className="flex-1 rounded-xl border border-slate-700 bg-[#090D16] px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-teal-400 focus:outline-none"
             />

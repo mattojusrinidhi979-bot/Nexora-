@@ -15,6 +15,11 @@ import {
   buildCompanionPrompt,
   COMPANION_GEMINI_SCHEMA,
 } from './prompts/companionPrompts.ts';
+import { RecommendationsBundleSchema } from './prompts/recommendationsSchemas.ts';
+import {
+  buildRecommendationsPrompt,
+  RECOMMENDATIONS_GEMINI_SCHEMA,
+} from './prompts/recommendationsPrompts.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -84,7 +89,7 @@ const MissionReflectionRequestSchema = z.object({
 
 const CompanionRequestSchema = z.object({
   question: z.string().min(2).max(1200),
-  historySummary: z.string().min(5).max(2500),
+  historySummary: z.string().min(5).max(3000),
   recentTurns: z
     .array(
       z.object({
@@ -94,6 +99,14 @@ const CompanionRequestSchema = z.object({
     )
     .max(8)
     .default([]),
+});
+
+const RecommendationsRequestSchema = z.object({
+  historySummary: z.string().min(5).max(3000),
+  careerGoal: z.string().max(400).default(''),
+  weeklyStudyHours: z.number().min(2).max(30).default(6),
+  qualificationLevel: z.string().min(2).max(80).default('undergraduate'),
+  completedRoadmapSteps: z.number().min(0).max(100).default(0),
 });
 
 async function startServer() {
@@ -113,7 +126,7 @@ async function startServer() {
 
     const result = await runStructuredAI(
       buildMissionReflectionPrompt(parsed.data),
-      'You are the CareerOS — Discover Your Future reflection coach. Return valid JSON grounded strictly in the student submission.',
+      'You are the Nexora — Discover Your Future reflection coach. Return valid JSON grounded strictly in the student submission.',
       REFLECTION_GEMINI_SCHEMA,
       AIReflectionResponseSchema
     );
@@ -135,9 +148,31 @@ async function startServer() {
 
     const result = await runStructuredAI(
       buildCompanionPrompt(parsed.data),
-      'You are the CareerOS — Discover Your Future AI Companion. Ground guidance strictly in the user exploration history and valid experience IDs.',
+      'You are the Nexora — Discover Your Future AI Companion. Ground guidance strictly in the user exploration history, goals, study hours, and valid experience IDs.',
       COMPANION_GEMINI_SCHEMA,
       CompanionReplySchema
+    );
+
+    if (result.error || !result.data) {
+      res.status(result.status || 502).json({ error: result.error });
+      return;
+    }
+
+    res.json({ ...result.data, generatedBy: 'gemini' });
+  });
+
+  app.post('/api/ai/recommendations', async (req: Request, res: Response) => {
+    const parsed = RecommendationsRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid recommendation profile payload.' });
+      return;
+    }
+
+    const result = await runStructuredAI(
+      buildRecommendationsPrompt(parsed.data),
+      'You are the Nexora — Discover Your Future guidance advisor. Return 3 structured 4-part career recommendations strictly grounded in the student profile without inventing salaries, compatibility percentages, or guarantees.',
+      RECOMMENDATIONS_GEMINI_SCHEMA,
+      RecommendationsBundleSchema
     );
 
     if (result.error || !result.data) {
@@ -163,7 +198,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`CareerOS — Discover Your Future server listening on http://localhost:${PORT}`);
+    console.log(`Nexora — Discover Your Future server listening on http://localhost:${PORT}`);
   });
 }
 

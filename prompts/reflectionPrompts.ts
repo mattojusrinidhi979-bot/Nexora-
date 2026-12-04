@@ -34,15 +34,15 @@ export function buildMissionReflectionPrompt(input: {
   skillsPracticed: string[];
   solutionExplanation: string;
 }): string {
-  return `You are the reflection guide inside "CareerOS — Discover Your Future".
+  return `You are the reflection guide inside "Nexora — Discover Your Future".
 
-A student just completed a fictional, beginner-friendly career experience. Generate an encouraging, honest reflection strictly grounded in their real submission below.
+A student just completed a fictional, beginner-friendly career experience. Generate an encouraging, specific reflection strictly grounded in their real submission below.
 
 RULES:
-- Base everything ONLY on the actual choices, score, and note provided below.
-- Do NOT claim to know unverified personality traits or guarantee future career outcomes.
+- Base everything ONLY on the actual choices, score, and reflection note provided below.
+- Do NOT claim to know unverified personality traits or predict guaranteed future income/job outcomes.
 - Do NOT invent external URLs, courses, or organizations.
-- Keep each field clear, practical, and inviting for curious learners.
+- Keep each field concise, clear, and helpful.
 
 EXPERIENCE DATA:
 - Career World: ${input.fieldName}
@@ -58,6 +58,6 @@ Return JSON matching the schema with:
 1. whatWentWell: Specific strength observed from their submission/score.
 2. whatWasChallenging: Key nuance or trade-off from this activity.
 3. skillsPracticed: Array of 2–4 clear skill names practiced.
-4. whatToTryNext: One concrete next experience or comparison idea across our 10 career worlds.
-5. relatedCareers: 2–3 relevant career titles across Technology & Engineering, Medicine & Healthcare, Business & Management, Finance & Economics, Arts & Design, Science & Research, Education & Teaching, Law & Civil Services, Entrepreneurship, or Media & Communication.`;
+4. whatToTryNext: One concrete next experience or What-If comparison inside Nexora.
+5. relatedCareers: 2–3 relevant career titles across our 10 career worlds.`;
 }

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { JourneySettingsModal } from './components/JourneySettingsModal';
 import { WorldShell } from './components/WorldShell';
-import { REALM_MAP } from './data/careerWorldData';
+import { CAREER_MAP, REALM_MAP } from './data/careerWorldData';
 import { OPPORTUNITIES_DATA } from './data/opportunitiesData';
 import { CareerCompanion } from './modules/CareerCompanion';
 import { CareerIdentity } from './modules/CareerIdentity';
@@ -15,17 +15,21 @@ import { DiscoveryWorld } from './modules/DiscoveryWorld';
 import { ExperienceStudio } from './modules/ExperienceStudio';
 import { OpportunityExplorer } from './modules/OpportunityExplorer';
 import type {
+  AIRecommendationsBundle,
   CareerCategoryId,
   CompanionMessage,
   CompletedExperienceRecord,
   ExplorerJourneyState,
+  LearningPathway,
   PersonalProject,
+  QualificationLevel,
   WorldViewId,
 } from './types/world';
 import {
   createInitialJourney,
   createSampleJourney,
   loadExplorerJourney,
+  PATHWAY_LABELS,
   saveExplorerJourney,
 } from './utils/worldEngine';
 
@@ -110,6 +114,75 @@ export default function App() {
                   title: `Marked Interest: ${realm.name}`,
                   detail: 'Saved to your dynamic discovery profile',
                   categoryId,
+                },
+              ],
+        };
+      });
+    },
+    [updateState]
+  );
+
+  const handleSaveRecommendations = useCallback(
+    (bundle: AIRecommendationsBundle) => {
+      updateState((prev) => ({
+        ...prev,
+        aiRecommendations: bundle,
+      }));
+    },
+    [updateState]
+  );
+
+  const handleAdoptScenario = useCallback(
+    (scenario: {
+      careerId: string;
+      qualificationLevel: QualificationLevel;
+      weeklyStudyHours: number;
+      learningPathway: LearningPathway;
+    }) => {
+      updateState((prev) => {
+        const career = CAREER_MAP[scenario.careerId];
+        return {
+          ...prev,
+          targetCareerId: scenario.careerId,
+          qualificationLevel: scenario.qualificationLevel,
+          weeklyStudyHours: scenario.weeklyStudyHours,
+          activeLearningPathway: scenario.learningPathway,
+          timeline: [
+            ...prev.timeline,
+            {
+              id: `tl_road_${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              kind: 'roadmap_updated',
+              title: `Adopted Roadmap: ${career?.title ?? scenario.careerId}`,
+              detail: `${PATHWAY_LABELS[scenario.learningPathway]} · ${scenario.weeklyStudyHours} hrs/week`,
+              categoryId: career?.categoryId,
+            },
+          ],
+        };
+      });
+    },
+    [updateState]
+  );
+
+  const handleToggleRoadmapStep = useCallback(
+    (stepId: string, stepTitle: string) => {
+      updateState((prev) => {
+        const exists = prev.completedRoadmapStepIds.includes(stepId);
+        return {
+          ...prev,
+          completedRoadmapStepIds: exists
+            ? prev.completedRoadmapStepIds.filter((id) => id !== stepId)
+            : [...prev.completedRoadmapStepIds, stepId],
+          timeline: exists
+            ? prev.timeline
+            : [
+                ...prev.timeline,
+                {
+                  id: `tl_step_${Date.now()}`,
+                  timestamp: new Date().toISOString(),
+                  kind: 'roadmap_updated',
+                  title: `Completed Roadmap Step: ${stepTitle}`,
+                  detail: `Active target: ${CAREER_MAP[prev.targetCareerId]?.title ?? 'Career Path'}`,
                 },
               ],
         };
@@ -265,6 +338,7 @@ export default function App() {
           onCompareCareer={handleCompareCareer}
           onToggleExploreRealm={handleToggleExploreRealm}
           onToggleInterest={handleToggleInterest}
+          onSaveRecommendations={handleSaveRecommendations}
           onOpenSettings={() => setSettingsOpen(true)}
           onNavigate={setActiveView}
         />
@@ -286,6 +360,7 @@ export default function App() {
           initialCareerId={pendingCompareCareerId}
           onClearInitialCareer={() => setPendingCompareCareerId(null)}
           onStartExperience={handleStartExperience}
+          onAdoptScenario={handleAdoptScenario}
         />
       )}
 
@@ -312,8 +387,10 @@ export default function App() {
           onDeleteProject={handleDeleteProject}
           onAddReflection={handleAddReflection}
           onDeleteReflection={handleDeleteReflection}
+          onToggleRoadmapStep={handleToggleRoadmapStep}
+          onStartExperience={handleStartExperience}
+          onNavigate={setActiveView}
           onOpenSettings={() => setSettingsOpen(true)}
-          onStartExperiences={() => setActiveView('experiences')}
         />
       )}
 

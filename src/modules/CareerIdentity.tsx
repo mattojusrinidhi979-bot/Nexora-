@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Award,
+  Check,
   CheckCircle2,
   Clock,
   Download,
@@ -9,9 +10,11 @@ import {
   Info,
   Lock,
   MessageSquarePlus,
+  Play,
   Plus,
   Printer,
   SlidersHorizontal,
+  Target,
   Trash2,
 } from 'lucide-react';
 import {
@@ -23,13 +26,20 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CAREER_REALMS, CORE_SKILLS, REALM_MAP, SKILL_MAP } from '../data/careerWorldData';
+import {
+  CAREER_MAP,
+  CAREER_REALMS,
+  CORE_SKILLS,
+  REALM_MAP,
+  SKILL_MAP,
+} from '../data/careerWorldData';
 import { OPPORTUNITIES_DATA } from '../data/opportunitiesData';
 import type {
   CareerCategoryId,
   CoreSkillId,
   ExplorerJourneyState,
   PersonalProject,
+  WorldViewId,
 } from '../types/world';
 import {
   computeDemonstratedSkills,
@@ -37,6 +47,9 @@ import {
   escapeHtml,
   evaluateMilestones,
   isSafeHttpUrl,
+  PATHWAY_LABELS,
+  QUALIFICATION_LABELS,
+  simulateCareerScenario,
 } from '../utils/worldEngine';
 
 interface CareerIdentityProps {
@@ -45,8 +58,10 @@ interface CareerIdentityProps {
   onDeleteProject: (id: string) => void;
   onAddReflection: (categoryId: CareerCategoryId, note: string) => void;
   onDeleteReflection: (id: string) => void;
+  onToggleRoadmapStep: (stepId: string, stepTitle: string) => void;
+  onStartExperience: (experienceId: string) => void;
+  onNavigate: (view: WorldViewId) => void;
   onOpenSettings: () => void;
-  onStartExperiences: () => void;
 }
 
 export function CareerIdentity({
@@ -55,8 +70,10 @@ export function CareerIdentity({
   onDeleteProject,
   onAddReflection,
   onDeleteReflection,
+  onToggleRoadmapStep,
+  onStartExperience,
+  onNavigate,
   onOpenSettings,
-  onStartExperiences,
 }: CareerIdentityProps) {
   const [showProjectForm, setShowProjectForm] = useState(false);
   const [title, setTitle] = useState('');
@@ -74,6 +91,26 @@ export function CareerIdentity({
   const milestones = useMemo(() => evaluateMilestones(state), [state]);
   const suggestions = useMemo(() => computeInterestSuggestions(state), [state]);
   const unlockedCount = milestones.filter((m) => m.unlocked).length;
+
+  const activeScenario = useMemo(
+    () =>
+      simulateCareerScenario({
+        careerId: state.targetCareerId,
+        qualificationLevel: state.qualificationLevel,
+        weeklyStudyHours: state.weeklyStudyHours,
+        learningPathway: state.activeLearningPathway,
+        state,
+      }),
+    [state]
+  );
+
+  const activeCareer = CAREER_MAP[activeScenario.careerId];
+  const completedStepsInRoadmap = activeScenario.roadmapSteps.filter((step) =>
+    state.completedRoadmapStepIds.includes(step.id)
+  ).length;
+  const roadmapProgressPct = Math.round(
+    (completedStepsInRoadmap / Math.max(1, activeScenario.roadmapSteps.length)) * 100
+  );
 
   const savedOpps = useMemo(
     () => OPPORTUNITIES_DATA.filter((o) => state.savedOpportunityIds.includes(o.id)),
@@ -122,6 +159,8 @@ export function CareerIdentity({
   const handleShareableExport = () => {
     const safeName = escapeHtml(state.name);
     const safeBg = escapeHtml(state.academicBackground);
+    const safeGoal = escapeHtml(state.careerGoal);
+    const safeQual = escapeHtml(QUALIFICATION_LABELS[state.qualificationLevel]);
 
     const skillsHtml =
       demonstratedOnly.length === 0
@@ -134,6 +173,15 @@ export function CareerIdentity({
                 })</li>`
             )
             .join('')}</ul>`;
+
+    const roadmapHtml = `<ul>${activeScenario.roadmapSteps
+      .map((step) => {
+        const done = state.completedRoadmapStepIds.includes(step.id);
+        return `<li>[${done ? 'Done' : 'Planned'}] <strong>${escapeHtml(step.title)}</strong> (${escapeHtml(
+          step.phase
+        )} · ~${step.estimatedWeeks} wks) — ${escapeHtml(step.detail)}</li>`;
+      })
+      .join('')}</ul>`;
 
     const expHtml =
       state.completedExperiences.length === 0
@@ -165,7 +213,7 @@ export function CareerIdentity({
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>${safeName} — CareerOS Personal Identity</title>
+<title>${safeName} — Nexora Personal Career Identity</title>
 <style>
   body { font-family: system-ui, -apple-system, sans-serif; max-width: 820px; margin: 40px auto; padding: 0 20px; color: #0f172a; line-height: 1.6; }
   .note { background: #f8fafc; border: 1px solid #cbd5e1; padding: 12px 16px; border-radius: 8px; font-size: 13px; color: #334155; }
@@ -174,8 +222,10 @@ export function CareerIdentity({
 </head>
 <body>
   <h1>${safeName} — Career Discovery Identity</h1>
-  <p>${safeBg} · Generated from CareerOS — Discover Your Future</p>
-  <p class="note">Exploratory Record: Summarizes hands-on career exploration activities and reflections. This is not a scientific personality assessment or career guarantee.</p>
+  <p>${safeBg} (${safeQual} · ${state.weeklyStudyHours} hrs/week) · Generated from Nexora — Discover Your Future</p>
+  <p><strong>Stated Career Goal:</strong> ${safeGoal}</p>
+  <p class="note">Exploratory Record: Summarizes hands-on career exploration activities, roadmap milestones, and reflections. This is not a scientific personality assessment or career guarantee.</p>
+  <section><h2>Active Roadmap: ${escapeHtml(activeScenario.careerTitle)} (${completedStepsInRoadmap}/${activeScenario.roadmapSteps.length} steps)</h2>${roadmapHtml}</section>
   <section><h2>Demonstrated Skills</h2>${skillsHtml}</section>
   <section><h2>Completed Career Experiences (${state.completedExperiences.length})</h2>${expHtml}</section>
   <section><h2>Personal Projects (${state.projects.length})</h2>${projHtml}</section>
@@ -186,7 +236,7 @@ export function CareerIdentity({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `careeros-identity-${state.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'explorer'}.html`;
+    a.download = `nexora-identity-${state.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'explorer'}.html`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -196,13 +246,17 @@ export function CareerIdentity({
       <section className="flex flex-col justify-between gap-4 border-b border-slate-800/80 pb-6 md:flex-row md:items-end">
         <div>
           <p className="text-xs font-semibold tracking-wide text-teal-300">
-            Personal Career Identity & Discovery Timeline
+            Personal Career Identity, Roadmap & Progress Tracker
           </p>
           <h1 className="mt-1.5 font-['Outfit'] text-3xl font-bold text-white">
             {state.name}’s Exploration Journey
           </h1>
           <p className="mt-1.5 text-sm text-slate-300">
-            {state.academicBackground} · {state.exploredCategories.length}/10 career worlds explored · {state.completedExperiences.length} experiences completed
+            {QUALIFICATION_LABELS[state.qualificationLevel]} · {state.academicBackground} ·{' '}
+            <span className="font-mono tabular-nums text-teal-300">
+              {state.weeklyStudyHours} hrs/week
+            </span>{' '}
+            · Goal: {state.careerGoal}
           </p>
         </div>
 
@@ -213,7 +267,7 @@ export function CareerIdentity({
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#111827] px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-slate-600"
           >
             <SlidersHorizontal className="h-3.5 w-3.5 text-amber-300" />
-            <span>Edit Preferences & Backup</span>
+            <span>Edit Goal & Backup</span>
           </button>
           <button
             type="button"
@@ -238,7 +292,7 @@ export function CareerIdentity({
       <div className="flex items-start gap-3 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-100 sm:text-sm">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
         <p>
-          Exploratory Identity Notice: Your profile reflects real experiences you tried, interests you chose, and skills demonstrated in challenges—never fabricated achievements or claims of scientifically measuring personality.
+          Exploratory Identity Notice: Your profile reflects real experiences you tried, roadmap steps you checked off, and skills demonstrated in challenges—never fabricated achievements or claims of scientifically measuring personality.
         </p>
       </div>
 
@@ -251,9 +305,9 @@ export function CareerIdentity({
           </p>
         </div>
         <div className="rounded-2xl border border-slate-800 bg-[#111827]/90 p-4">
-          <p className="text-xs text-slate-400">Experiences Done</p>
+          <p className="text-xs text-slate-400">Roadmap Progress</p>
           <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-teal-300">
-            {state.completedExperiences.length}
+            {completedStepsInRoadmap}/{activeScenario.roadmapSteps.length}
           </p>
         </div>
         <div className="rounded-2xl border border-slate-800 bg-[#111827]/90 p-4">
@@ -270,6 +324,158 @@ export function CareerIdentity({
         </div>
       </div>
 
+      {/* Interactive Career Roadmap & Skill Guidance Section */}
+      <section className="space-y-5 rounded-2xl border border-teal-400/30 bg-[#101B29] p-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-teal-300">
+              <Target className="h-4 w-4" />
+              <span>Active Personalized Career Roadmap</span>
+            </p>
+            <h2 className="mt-1 font-['Outfit'] text-2xl font-bold text-white">
+              {activeScenario.careerTitle} · {PATHWAY_LABELS[activeScenario.learningPathway]}
+            </h2>
+            <p className="mt-1 text-xs text-slate-300">
+              Calibrated for {QUALIFICATION_LABELS[state.qualificationLevel]} at{' '}
+              <span className="font-mono font-semibold text-teal-300">
+                {state.weeklyStudyHours} hrs/week
+              </span>{' '}
+              (~{activeScenario.totalEstimatedWeeks} estimated weeks total). Check off milestones as you progress.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('compare')}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-700 bg-[#090D16] px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-teal-400/50 print:hidden"
+          >
+            <span>Adjust in What-If Simulator</span>
+          </button>
+        </div>
+
+        {/* Progress Bar */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-slate-300">Phase Completion</span>
+            <span className="font-mono font-semibold tabular-nums text-teal-300">
+              {roadmapProgressPct}% ({completedStepsInRoadmap}/{activeScenario.roadmapSteps.length} steps)
+            </span>
+          </div>
+          <div className="h-2.5 overflow-hidden rounded-full bg-slate-800">
+            <div
+              className="h-full rounded-full bg-teal-400 transition-all duration-300"
+              style={{ width: `${roadmapProgressPct}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-12">
+          {/* Interactive Step Checklist */}
+          <div className="space-y-2.5 lg:col-span-8">
+            {activeScenario.roadmapSteps.map((step) => {
+              const checked = state.completedRoadmapStepIds.includes(step.id);
+              return (
+                <div
+                  key={step.id}
+                  className={`flex items-start gap-3 rounded-xl border p-4 transition-colors ${
+                    checked
+                      ? 'border-emerald-400/40 bg-emerald-500/8'
+                      : 'border-slate-800 bg-[#090D16]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onToggleRoadmapStep(step.id, step.title)}
+                    aria-label={checked ? `Unmark ${step.title}` : `Mark ${step.title} complete`}
+                    className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
+                      checked
+                        ? 'border-emerald-400 bg-emerald-400 text-slate-950'
+                        : 'border-slate-600 bg-[#111827] hover:border-teal-400'
+                    }`}
+                  >
+                    {checked && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                  </button>
+                  <div className="min-w-0 flex-1 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] text-teal-300">{step.phase}</span>
+                      <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                        ~{step.estimatedWeeks} weeks
+                      </span>
+                    </div>
+                    <p
+                      className={`mt-1 text-sm font-semibold ${
+                        checked ? 'text-emerald-200 line-through' : 'text-white'
+                      }`}
+                    >
+                      {step.title}
+                    </p>
+                    <p className="mt-1 leading-relaxed text-slate-300">{step.detail}</p>
+                    {step.linkedExperienceId && (
+                      <button
+                        type="button"
+                        onClick={() => onStartExperience(step.linkedExperienceId!)}
+                        className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-teal-300 hover:underline print:hidden"
+                      >
+                        <Play className="h-3 w-3 fill-current" />
+                        <span>Open Linked Experience</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Skill Gap Guidance & Verified Learning Resources */}
+          <aside className="space-y-4 rounded-xl border border-slate-800 bg-[#090D16] p-4 text-xs lg:col-span-4">
+            <div>
+              <h3 className="font-semibold text-emerald-300">Skills Already Demonstrated</h3>
+              <p className="mt-1 text-slate-300">
+                {activeScenario.demonstratedSkillsReady.length > 0
+                  ? activeScenario.demonstratedSkillsReady
+                      .map((id) => SKILL_MAP[id].name)
+                      .join(' · ')
+                  : 'Complete a matching experience to validate initial skills.'}
+              </p>
+            </div>
+
+            <div className="border-t border-slate-800 pt-3">
+              <h3 className="font-semibold text-amber-300">Priority Skills to Build</h3>
+              <p className="mt-1 text-slate-300">
+                {activeScenario.prioritySkillsToBuild.length > 0
+                  ? activeScenario.prioritySkillsToBuild
+                      .map((id) => SKILL_MAP[id].name)
+                      .join(' · ')
+                  : 'All core career skills reached >=50% in activities!'}
+              </p>
+            </div>
+
+            {activeCareer && activeCareer.verifiedResources.length > 0 && (
+              <div className="border-t border-slate-800 pt-3">
+                <h3 className="font-semibold text-slate-200">Verified Learning Resources</h3>
+                <ul className="mt-1.5 space-y-1.5">
+                  {activeCareer.verifiedResources
+                    .filter((r) => isSafeHttpUrl(r.url))
+                    .map((res) => (
+                      <li key={res.url}>
+                        <a
+                          href={res.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-teal-300 hover:underline"
+                        >
+                          <span>{res.title}</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            )}
+          </aside>
+        </div>
+      </section>
+
       {/* Row 1: Demonstrated Skills Chart + Discovered Interests & Milestones */}
       <div className="grid gap-6 lg:grid-cols-12">
         <section className="rounded-2xl border border-slate-800 bg-[#111827]/95 p-6 lg:col-span-6">
@@ -285,7 +491,7 @@ export function CareerIdentity({
               <p className="text-sm text-slate-300">No demonstrated skills recorded yet.</p>
               <button
                 type="button"
-                onClick={onStartExperiences}
+                onClick={() => onNavigate('experiences')}
                 className="mt-3 rounded-lg bg-teal-400 px-4 py-2 text-xs font-semibold text-slate-950"
               >
                 Try Your First Experience
@@ -370,7 +576,7 @@ export function CareerIdentity({
           </h2>
           {state.timeline.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-800 bg-[#090D16]/60 p-5 text-sm text-slate-400">
-              Your timeline records every realm explored, experience completed, project added, and opportunity bookmarked.
+              Your timeline records every realm explored, experience completed, roadmap milestone finished, project added, and opportunity bookmarked.
             </p>
           ) : (
             <ol className="space-y-3">

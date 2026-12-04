@@ -175,7 +175,14 @@ export interface CompletedExperienceRecord {
 export interface TimelineEvent {
   id: string;
   timestamp: string;
-  kind: 'realm_explored' | 'experience_completed' | 'project_added' | 'interest_updated' | 'opportunity_saved';
+  kind:
+    | 'realm_explored'
+    | 'experience_completed'
+    | 'project_added'
+    | 'interest_updated'
+    | 'opportunity_saved'
+    | 'roadmap_updated'
+    | 'goal_updated';
   title: string;
   detail: string;
   categoryId?: CareerCategoryId;
@@ -228,9 +235,69 @@ export interface EarnedMilestone {
   unlockedAt?: string;
 }
 
+export type QualificationLevel =
+  | 'high_school'
+  | 'undergraduate'
+  | 'graduate'
+  | 'career_switcher';
+
+export type LearningPathway =
+  | 'structured_degree'
+  | 'portfolio_practice'
+  | 'research_fellowship'
+  | 'certification_bridge';
+
+export interface ScenarioRoadmapStep {
+  id: string;
+  phase: 'Phase 1: Foundations' | 'Phase 2: Applied Practice' | 'Phase 3: Real-World Portfolio';
+  title: string;
+  detail: string;
+  estimatedWeeks: number;
+  linkedExperienceId?: string;
+}
+
+export interface SimulatedCareerScenario {
+  careerId: string;
+  careerTitle: string;
+  categoryId: CareerCategoryId;
+  qualificationLevel: QualificationLevel;
+  weeklyStudyHours: number;
+  learningPathway: LearningPathway;
+  totalEstimatedWeeks: number;
+  demonstratedSkillsReady: CoreSkillId[];
+  prioritySkillsToBuild: CoreSkillId[];
+  pathwaySummary: string;
+  roadmapSteps: ScenarioRoadmapStep[];
+  nextSteps: string[];
+  challengesAndAlternatives: string[];
+}
+
+export interface StructuredCareerRecommendation {
+  careerTitle: string;
+  categoryName: string;
+  whyRelevant: string;
+  requiredSkillsAndQualifications: string;
+  nextSteps: string[];
+  challengesAndAlternatives: string;
+  experienceId?: string;
+}
+
+export interface AIRecommendationsBundle {
+  summary: string;
+  recommendations: StructuredCareerRecommendation[];
+  generatedBy: 'gemini' | 'fallback';
+  generatedAt: string;
+}
+
 export interface ExplorerJourneyState {
   name: string;
   academicBackground: string;
+  qualificationLevel: QualificationLevel;
+  careerGoal: string;
+  weeklyStudyHours: number;
+  targetCareerId: string;
+  activeLearningPathway: LearningPathway;
+  completedRoadmapStepIds: string[];
   interestedCategories: CareerCategoryId[];
   exploredCategories: CareerCategoryId[];
   selfNotedSkills: CoreSkillId[];
@@ -245,5 +312,7 @@ export interface ExplorerJourneyState {
   savedOpportunityIds: string[];
   companionHistory: CompanionMessage[];
   timeline: TimelineEvent[];
+  aiRecommendations?: AIRecommendationsBundle;
   lastUpdatedAt: string;
 }
+
